@@ -8,7 +8,7 @@
 
 [![npm version](https://img.shields.io/npm/v/@colbymchenry/codegraph.svg)](https://www.npmjs.com/package/@colbymchenry/codegraph)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js](https://img.shields.io/badge/Node.js-18+-green.svg)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-20%20%7C%2022%20%7C%2024-green.svg)](https://nodejs.org/)
 
 [![Windows](https://img.shields.io/badge/Windows-supported-blue.svg)](#)
 [![macOS](https://img.shields.io/badge/macOS-supported-blue.svg)](#)
@@ -148,6 +148,9 @@ CodeGraph detects web-framework routing files and emits `route` nodes linked by 
 ## Quick Start
 
 ### 1. Run the Installer
+
+Requires Node.js 20, 22, or 24. Node.js 25+ is blocked because its V8 WASM
+compiler can crash while CodeGraph loads tree-sitter grammars.
 
 ```bash
 npx @colbymchenry/codegraph
