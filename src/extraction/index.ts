@@ -18,12 +18,13 @@ import {
 } from '../types';
 import { QueryBuilder } from '../db/queries';
 import { extractFromSource } from './tree-sitter';
-import { detectLanguage, isLanguageSupported, initGrammars, loadGrammarsForLanguages } from './grammars';
+import { detectLanguage, isLanguageSupported, initGrammars, loadGrammarsForLanguages, type DetectLanguageOptions } from './grammars';
 import { logDebug, logWarn } from '../errors';
 import { validatePathWithinRoot, normalizePath } from '../utils';
 import picomatch from 'picomatch';
 import { detectFrameworks } from '../resolution/frameworks';
 import type { ResolutionContext } from '../resolution/types';
+import { includePatternsCoverObjc } from '../config';
 
 /**
  * Number of files to read in parallel during indexing.
@@ -428,6 +429,16 @@ export class ExtractionOrchestrator {
   }
 
   /**
+   * Content-based `.h` → ObjC detection only when include globs can match `.m`/`.mm`,
+   * so narrowed `include` (custom config without ObjC patterns) does not parse C headers with the ObjC grammar.
+   */
+  private buildDetectLanguageOptions(): DetectLanguageOptions {
+    return {
+      allowObjcHeaders: includePatternsCoverObjc(this.config.include),
+    };
+  }
+
+  /**
    * Build a filesystem-backed ResolutionContext sufficient for framework
    * detection. Graph-query methods (getNodesByName etc.) return empty because
    * the DB hasn't been populated yet, but detect() only uses readFile,
@@ -515,6 +526,8 @@ export class ExtractionOrchestrator {
       });
     });
 
+    const languageDetectOptions = this.buildDetectLanguageOptions();
+
     // Detect frameworks once per indexAll run using the scanned file list.
     // Names are passed to each parse call so framework-specific extractors
     // (route nodes, middleware, etc.) run after the tree-sitter pass.
@@ -551,7 +564,10 @@ export class ExtractionOrchestrator {
     await new Promise(resolve => setImmediate(resolve));
 
     // Detect needed languages and load grammars in the parse worker
-    const neededLanguages = [...new Set(files.map((f) => detectLanguage(f)))];
+    let neededLanguages = [...new Set(files.map((f) => detectLanguage(f)))];
+    if (languageDetectOptions.allowObjcHeaders && !neededLanguages.includes('objc')) {
+      neededLanguages.push('objc');
+    }
     // .h files default to 'c' but may be C++ — ensure cpp grammar is loaded when c is needed
     if (neededLanguages.includes('c') && !neededLanguages.includes('cpp')) {
       neededLanguages.push('cpp');
@@ -667,7 +683,7 @@ export class ExtractionOrchestrator {
         return extractFromSource(
           filePath,
           content,
-          detectLanguage(filePath, content),
+          detectLanguage(filePath, content, languageDetectOptions),
           frameworkNames
         );
       }
@@ -699,7 +715,14 @@ export class ExtractionOrchestrator {
         }, timeoutMs);
 
         pendingParses.set(id, { resolve, reject, timer });
-        worker.postMessage({ type: 'parse', id, filePath, content, frameworkNames });
+        worker.postMessage({
+          type: 'parse',
+          id,
+          filePath,
+          content,
+          frameworkNames,
+          allowObjcHeaders: languageDetectOptions.allowObjcHeaders,
+        });
       });
     }
 
@@ -815,7 +838,7 @@ export class ExtractionOrchestrator {
 
         // Store in database on main thread (SQLite is not thread-safe)
         if (result.nodes.length > 0 || result.errors.length === 0) {
-          const language = detectLanguage(filePath, content);
+          const language = detectLanguage(filePath, content, languageDetectOptions);
           this.storeExtractionResult(filePath, content, language, stats, result);
         }
 
@@ -888,7 +911,7 @@ export class ExtractionOrchestrator {
         }
 
         if (result.nodes.length > 0 || result.errors.length === 0) {
-          const language = detectLanguage(filePath, content);
+          const language = detectLanguage(filePath, content, languageDetectOptions);
           const stats = await fsp.stat(path.join(this.rootDir, filePath));
           this.storeExtractionResult(filePath, content, language, stats, result);
 
@@ -939,7 +962,7 @@ export class ExtractionOrchestrator {
           }
 
           if (result.nodes.length > 0 || result.errors.length === 0) {
-            const language = detectLanguage(filePath, fullContent);
+            const language = detectLanguage(filePath, fullContent, languageDetectOptions);
             const stats = await fsp.stat(path.join(this.rootDir, filePath));
             this.storeExtractionResult(filePath, fullContent, language, stats, result);
 
@@ -1098,7 +1121,8 @@ export class ExtractionOrchestrator {
     }
 
     // Detect language
-    const language = detectLanguage(relativePath, content);
+    const languageDetectOptions = this.buildDetectLanguageOptions();
+    const language = detectLanguage(relativePath, content, languageDetectOptions);
     if (!isLanguageSupported(language)) {
       return {
         nodes: [],
@@ -1312,7 +1336,11 @@ export class ExtractionOrchestrator {
 
     // Load only grammars needed for changed files
     if (filesToIndex.length > 0) {
-      const neededLanguages = [...new Set(filesToIndex.map((f) => detectLanguage(f)))];
+      const languageDetectOptions = this.buildDetectLanguageOptions();
+      let neededLanguages = [...new Set(filesToIndex.map((f) => detectLanguage(f)))];
+      if (languageDetectOptions.allowObjcHeaders && !neededLanguages.includes('objc')) {
+        neededLanguages.push('objc');
+      }
       // .h files default to 'c' but may be C++ — ensure cpp grammar is loaded
       if (neededLanguages.includes('c') && !neededLanguages.includes('cpp')) {
         neededLanguages.push('cpp');
@@ -1444,4 +1472,4 @@ export class ExtractionOrchestrator {
 
 // Re-export useful types and functions
 export { extractFromSource } from './tree-sitter';
-export { detectLanguage, isLanguageSupported, isGrammarLoaded, getSupportedLanguages, initGrammars, loadGrammarsForLanguages, loadAllGrammars } from './grammars';
+export { detectLanguage, isLanguageSupported, isGrammarLoaded, getSupportedLanguages, initGrammars, loadGrammarsForLanguages, loadAllGrammars, type DetectLanguageOptions } from './grammars';

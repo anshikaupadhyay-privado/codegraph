@@ -295,3 +295,30 @@ export function shouldIncludeFile(filePath: string, config: CodeGraphConfig): bo
   // Default to not including if no pattern matches
   return false;
 }
+
+/**
+ * Sample paths used to test whether include globs can match Objective-C sources.
+ * Any pattern that matches at least one of these is treated as covering ObjC.
+ */
+const OBJC_INCLUDE_PROBE_PATHS = ['a.m', 'b.mm', 'src/App.m', 'ios/Main.mm'];
+
+/**
+ * Returns true if `include` contains a glob that can match `.m` or `.mm` files.
+ * Used so `.h` files are only classified as ObjC from content when the project
+ * is configured to index ObjC sources — otherwise pure C headers that mention
+ * `@interface` in comments/docs would incorrectly use the ObjC grammar.
+ */
+export function includePatternsCoverObjc(include: string[]): boolean {
+  for (const pattern of include) {
+    for (const probe of OBJC_INCLUDE_PROBE_PATHS) {
+      try {
+        if (picomatch.isMatch(probe, pattern, { dot: true })) {
+          return true;
+        }
+      } catch {
+        // Ignore invalid glob patterns
+      }
+    }
+  }
+  return false;
+}

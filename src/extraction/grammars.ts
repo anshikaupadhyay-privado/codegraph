@@ -13,6 +13,19 @@ import { Language } from '../types';
 export type GrammarLanguage = Exclude<Language, 'svelte' | 'vue' | 'liquid' | 'unknown'>;
 
 /**
+ * Options for {@link detectLanguage} when content-based heuristics run (e.g. `.h` → ObjC).
+ */
+export interface DetectLanguageOptions {
+  /**
+   * When false, `.h` files are never classified as Objective-C from source text
+   * (they stay C, or C++ if {@link looksLikeCpp}). Use when `include` globs omit
+   * `.m`/`.mm` so comments mentioning `@interface` do not select the ObjC grammar.
+   * Default: true (preserve behavior for API callers and tests that omit config).
+   */
+  allowObjcHeaders?: boolean;
+}
+
+/**
  * WASM filename map — maps each language to its .wasm grammar file
  * in the tree-sitter-wasms package.
  */
@@ -35,6 +48,7 @@ const WASM_GRAMMAR_FILES: Record<GrammarLanguage, string> = {
   dart: 'tree-sitter-dart.wasm',
   pascal: 'tree-sitter-pascal.wasm',
   scala: 'tree-sitter-scala.wasm',
+  objc: 'tree-sitter-objc.wasm',
 };
 
 /**
@@ -78,6 +92,8 @@ export const EXTENSION_MAP: Record<string, Language> = {
   '.fmx': 'pascal',
   '.scala': 'scala',
   '.sc': 'scala',
+  '.m': 'objc',
+  '.mm': 'objc',
 };
 
 /**
@@ -176,15 +192,22 @@ export function getParser(language: Language): Parser | null {
 }
 
 /**
- * Detect language from file extension
+ * Detect language from file extension (and optional content heuristics for ambiguous extensions).
  */
-export function detectLanguage(filePath: string, source?: string): Language {
+export function detectLanguage(
+  filePath: string,
+  source?: string,
+  options?: DetectLanguageOptions
+): Language {
   const ext = filePath.substring(filePath.lastIndexOf('.')).toLowerCase();
   const lang = EXTENSION_MAP[ext] || 'unknown';
+
+  const allowObjcHeaders = options?.allowObjcHeaders ?? true;
 
   // .h files could be C or C++ — check source content for C++ features
   if (lang === 'c' && ext === '.h' && source) {
     if (looksLikeCpp(source)) return 'cpp';
+    if (allowObjcHeaders && looksLikeObjc(source)) return 'objc';
   }
 
   return lang;
@@ -197,6 +220,14 @@ export function detectLanguage(filePath: string, source?: string): Language {
 function looksLikeCpp(source: string): boolean {
   const sample = source.substring(0, 8192);
   return /\bnamespace\b|\bclass\s+\w+\s*[:{]|\btemplate\s*<|\b(?:public|private|protected)\s*:|\bvirtual\b|\busing\s+(?:namespace\b|\w+\s*=)/.test(sample);
+}
+
+/**
+ * Heuristic: does a .h look like Objective-C (@interface, @protocol, etc.)?
+ */
+function looksLikeObjc(source: string): boolean {
+  const sample = source.substring(0, 8192);
+  return /@(interface|protocol|implementation|compatibility_alias|encode|defs)\b/.test(sample);
 }
 
 /**
@@ -291,6 +322,7 @@ export function getLanguageDisplayName(language: Language): string {
     liquid: 'Liquid',
     pascal: 'Pascal / Delphi',
     scala: 'Scala',
+    objc: 'Objective-C',
     unknown: 'Unknown',
   };
   return names[language] || language;
