@@ -8,7 +8,7 @@ import CodeGraph, { findNearestCodeGraphRoot } from '../index';
 import type { Node, Edge, SearchResult, Subgraph, TaskContext, NodeKind } from '../types';
 import { createHash } from 'crypto';
 import { writeFileSync, readFileSync, existsSync } from 'fs';
-import { clamp, validatePathWithinRoot } from '../utils';
+import { clamp, validatePathWithinRoot, validateProjectPath } from '../utils';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { WASM_FALLBACK_FIX_RECIPE } from '../db';
@@ -533,6 +533,12 @@ export class ToolHandler {
     // Check cache first (using original path as key)
     if (this.projectCache.has(projectPath)) {
       return this.projectCache.get(projectPath)!;
+    }
+
+    // Validate the path is safe before opening
+    const pathError = validateProjectPath(projectPath);
+    if (pathError) {
+      throw new Error(pathError);
     }
 
     // Walk up parent directories to find nearest .codegraph/
